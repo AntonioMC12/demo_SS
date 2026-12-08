@@ -10,7 +10,7 @@ export default defineConfig({
         id: './',
         name: 'Compás de calle',
         short_name: 'Compás',
-        description: 'Itinerario y repertorio del Cristo Amarrado a la Columna en Doña Mencía.',
+        description: 'Itinerarios 3D de la Semana Santa de Doña Mencía.',
         lang: 'es',
         start_url: './',
         scope: './',

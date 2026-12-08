@@ -1,12 +1,14 @@
-import calles from './lineas-demo.json';
+import callesColumna from './lineas-demo.json';
+import recorridos from './recorridos-calles.json';
 import { repertorio } from './repertorio';
 
-const inicio = 20 * 60;
-export const duracion = 270;
 export const segundosResumen = 20;
 export const limitesMapa = [[-4.385, 37.528], [-4.33, 37.582]];
-export const callejero = calles.filter(calle => !calle.enlace).map(calle => calle.nombre);
-export const programa = 'https://www.menciaecoturismo.es/wp-content/uploads/2026/03/Programa-Semana-Santa-Dona-Mencia-2026-BR_compressed.pdf#page=10';
+
+function minutos(hora) {
+  const [h, m] = hora.split(':').map(Number);
+  return h * 60 + m;
+}
 
 function medir(puntos) {
   let distancia = 0;
@@ -29,49 +31,70 @@ function coordenada(tramo, objetivo) {
   return puntos[siguiente - 1].map((coord, eje) => coord + (puntos[siguiente][eje] - coord) * fraccion);
 }
 
-const callesMedidas = calles.map(calle => medir(calle.puntos));
-const rutaCompleta = medir(calles.flatMap((calle, index) => index ? calle.puntos.slice(1) : calle.puntos));
-const longitud = rutaCompleta.distancia;
-const lavatorio = 8;
-const pausaLavatorio = 15;
-const pausaRecogida = 5;
+function datosColumna() {
+  const callesMedidas = callesColumna.map(calle => medir(calle.puntos));
+  const puntos = callesColumna.flatMap((calle, index) => index ? calle.puntos.slice(1) : calle.puntos);
+  const marcas = repertorio.map(([lugar, pieza, calle, fraccion]) => ({
+    lugar, pieza,
+    distancia: callesMedidas.slice(0, calle).reduce((total, tramo) => total + tramo.distancia, 0)
+      + fraccion * callesMedidas[calle].distancia,
+  }));
+  return { puntos, marcas, nombres: callesColumna.filter(calle => !calle.enlace).map(calle => calle.nombre) };
+}
 
-const puntosRepertorio = repertorio.map(([lugar, pieza, calle, fraccion]) => {
-  const distancia = callesMedidas.slice(0, calle).reduce((total, tramo) => total + tramo.distancia, 0)
-    + fraccion * callesMedidas[calle].distancia;
-  return { lugar, pieza, distancia, coord: coordenada(rutaCompleta, distancia) };
-});
+export function crearItinerario({ id, salida, recogida }) {
+  const musical = id === 'columna';
+  const datos = musical ? datosColumna() : recorridos[id];
+  const ruta = medir(datos.puntos);
+  const inicio = minutos(salida);
+  const duracion = recogida ? (minutos(recogida) - inicio + 1440) % 1440 : 60;
+  const pausaLavatorio = musical ? 15 : 0;
+  const pausaRecogida = musical ? 5 : 0;
+  const marcas = musical ? datos.marcas : datos.nombres
+    .map((lugar, index) => ({ lugar, distancia: ruta.acumuladas[datos.indices[index]] }))
+    .filter((etapa, index, marcas) => index === 0 || etapa.distancia > marcas[index - 1].distancia);
 
-export const etapas = puntosRepertorio.map((etapa, index) => {
-  const minuto = etapa.distancia / longitud * (duracion - pausaLavatorio - pausaRecogida)
-    + (index > lavatorio ? pausaLavatorio : 0);
-  return { ...etapa, minuto, salida: minuto + (index === lavatorio ? pausaLavatorio : 0) };
-});
+  if (!musical && marcas.at(-1).distancia < ruta.distancia) {
+    marcas.push({ lugar: datos.nombres.at(-1), distancia: ruta.distancia });
+  }
 
-export const tramos = etapas.slice(0, -1).map((etapa, index) => {
-  const siguiente = etapas[index + 1];
-  const puntosEntreEtapas = rutaCompleta.puntos.filter((_, vertice) => {
-    const distancia = rutaCompleta.acumuladas[vertice];
-    return distancia > etapa.distancia && distancia < siguiente.distancia;
+  const etapas = marcas.map((etapa, index) => {
+    const minuto = etapa.distancia / ruta.distancia * (duracion - pausaLavatorio - pausaRecogida)
+      + (index > 8 ? pausaLavatorio : 0);
+    return { ...etapa, minuto, salida: minuto + (index === 8 ? pausaLavatorio : 0), coord: coordenada(ruta, etapa.distancia) };
   });
-  return medir([etapa.coord, ...puntosEntreEtapas, siguiente.coord]);
-});
+  const tramos = etapas.slice(0, -1).map((etapa, index) => {
+    const siguiente = etapas[index + 1];
+    const intermedios = ruta.puntos.filter((_, vertice) => {
+      const distancia = ruta.acumuladas[vertice];
+      return distancia > etapa.distancia && distancia < siguiente.distancia;
+    });
+    return medir([etapa.coord, ...intermedios, siguiente.coord]);
+  });
+  const longitudes = ruta.puntos.map(punto => punto[0]);
+  const latitudes = ruta.puntos.map(punto => punto[1]);
 
-export const distanciaKm = (longitud * 111.195).toLocaleString('es-ES', { maximumFractionDigits: 1 });
+  function etapaEn(minuto) {
+    return etapas.findLastIndex(etapa => minuto >= etapa.minuto);
+  }
 
-export function hora(minuto) {
-  const total = inicio + Math.floor(minuto);
-  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  return {
+    etapas, tramos, duracion, etapaEn, musical,
+    limites: [[Math.min(...longitudes), Math.min(...latitudes)], [Math.max(...longitudes), Math.max(...latitudes)]],
+    callejero: datos.nombres,
+    distanciaKm: (ruta.distancia * 111.195).toLocaleString('es-ES', { maximumFractionDigits: 1 }),
+    hora(minuto) {
+      if (!recogida) return `${Math.round(minuto / duracion * 100)} %`;
+      const total = inicio + Math.floor(minuto);
+      return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    },
+    posicionEn(minuto, index = etapaEn(minuto)) {
+      const etapa = etapas[index];
+      const tramo = tramos[index];
+      if (minuto <= etapa.salida || !tramo) return etapa.coord;
+      const fraccion = (minuto - etapa.salida) / (etapas[index + 1].minuto - etapa.salida);
+      return coordenada(tramo, fraccion * tramo.distancia);
+    },
+  };
 }
 
-export function etapaEn(minuto) {
-  return etapas.findLastIndex(etapa => minuto >= etapa.minuto);
-}
-
-export function posicionEn(minuto, index) {
-  const etapa = etapas[index];
-  const tramo = tramos[index];
-  if (minuto <= etapa.salida || !tramo) return etapa.coord;
-  const fraccion = (minuto - etapa.salida) / (etapas[index + 1].minuto - etapa.salida);
-  return coordenada(tramo, fraccion * tramo.distancia);
-}

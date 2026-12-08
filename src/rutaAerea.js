@@ -1,7 +1,5 @@
-import { tramos } from './itinerario';
-
 // Proyectar también muestras intermedias mantiene la línea sobre la pendiente.
-const rutaDetallada = tramos.map(({ puntos }) => puntos.flatMap((punto, index) => {
+const detallar = tramos => tramos.map(({ puntos }) => puntos.flatMap((punto, index) => {
   const anterior = puntos[index - 1];
   if (!anterior) return [punto];
   const distancia = Math.hypot((punto[0] - anterior[0]) * 88000, (punto[1] - anterior[1]) * 111000);
@@ -18,7 +16,8 @@ function distanciaAlSegmento(punto, a, b) {
   return Math.hypot(punto.x - a.x - x * avance, punto.y - a.y - y * avance);
 }
 
-export function crearRutaAerea(map, visible, etapaActual) {
+export function crearRutaAerea(map, visible, etapaActual, tramos, tema) {
+  const rutaDetallada = detallar(tramos);
   const canvas = document.createElement('canvas');
   canvas.className = 'ruta-aerea';
   canvas.setAttribute('aria-hidden', 'true');
@@ -54,18 +53,18 @@ export function crearRutaAerea(map, visible, etapaActual) {
 
     const completa = new Path2D();
     curvas.forEach(curva => completa.addPath(curva));
-    ctx.shadowColor = '#f6a842cc';
+    ctx.shadowColor = `${tema.acento}cc`;
     ctx.shadowBlur = 10;
-    ctx.strokeStyle = '#34241c';
+    ctx.strokeStyle = '#211b22';
     ctx.lineWidth = 7.5;
     ctx.stroke(completa);
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = '#ffc570';
+    ctx.strokeStyle = tema.acento;
     ctx.lineWidth = 4;
     ctx.stroke(completa);
     const seleccionada = curvas[etapaActual()];
     if (seleccionada) {
-      ctx.strokeStyle = '#fff0c8';
+      ctx.strokeStyle = tema.realce;
       ctx.lineWidth = 5;
       ctx.stroke(seleccionada);
     }

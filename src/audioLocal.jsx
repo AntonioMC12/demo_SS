@@ -34,6 +34,7 @@ export function useAudio(title, running, preview, muted) {
   const selected = track?.title === title ? track : null;
 
   useEffect(() => {
+    if (!title) return;
     let active = true;
     let url;
     setError('');

@@ -1,5 +1,3 @@
-import { tramos } from './itinerario';
-
 const tileNorth = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 16384))) * 180 / Math.PI;
 const tileWest = x => x * 360 / 16384 - 180;
 const bounds = [tileWest(7992) + 1e-6, tileNorth(6347) + 1e-6, tileWest(7995) - 1e-6, tileNorth(6344) - 1e-6];
@@ -31,7 +29,7 @@ export function setMapLayers(map, aerial, is3D) {
   if (hasTerrain !== (aerial && is3D)) map.setTerrain(aerial && is3D ? terrain : null);
 }
 
-export function mapStyle(aerial) {
+export function mapStyle(aerial, tramos, tema) {
   const assetBase = new URL(import.meta.env.BASE_URL, location.origin).href;
   return {
     version: 8,
@@ -121,14 +119,14 @@ export function mapStyle(aerial) {
           'fill-extrusion-opacity': 0.77,
         } },
       { id: 'ruta-halo', type: 'line', source: 'ruta', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: aerial ? 'none' : 'visible' },
-        paint: { 'line-color': '#ffbd54', 'line-width': 21, 'line-opacity': 0.39, 'line-blur': 10 } },
+        paint: { 'line-color': tema.acento, 'line-width': 21, 'line-opacity': 0.39, 'line-blur': 10 } },
       { id: 'ruta-borde', type: 'line', source: 'ruta', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: aerial ? 'none' : 'visible' },
-        paint: { 'line-color': '#413021', 'line-width': 8 } },
+        paint: { 'line-color': '#211b22', 'line-width': 8 } },
       { id: 'ruta-visible', type: 'line', source: 'ruta', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: aerial ? 'none' : 'visible' },
-        paint: { 'line-color': '#ffc570', 'line-width': 4.5 } },
+        paint: { 'line-color': tema.acento, 'line-width': 4.5 } },
       { id: 'ruta-activa', type: 'line', source: 'ruta', filter: ['==', ['get', 'index'], 0],
         layout: { 'line-cap': 'round', 'line-join': 'round', visibility: aerial ? 'none' : 'visible' },
-        paint: { 'line-color': '#ffdea3', 'line-width': 5.5 } },
+        paint: { 'line-color': tema.realce, 'line-width': 5.5 } },
       { id: routeIds[0], type: 'line', source: 'ruta', layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': '#ffe1a0', 'line-width': 24, 'line-opacity': 0 } },
     ],

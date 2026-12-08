@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AudioLines, ChevronDown, Clock3, Download, Headphones, MapPin, Music2,
@@ -8,7 +8,9 @@ import '@fontsource-variable/manrope';
 import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/playfair-display/wght-italic.css';
 import Mapa from './MapaRecorrido.jsx';
-import { callejero, distanciaKm, duracion, etapaEn, etapas, hora, posicionEn, programa, segundosResumen } from './itinerario';
+import { crearItinerario, segundosResumen } from './itinerario';
+import { cofradias, programa, temaCofradia } from './cofradias';
+import SelectorCofradias from './SelectorCofradias.jsx';
 import { useAudio } from './audioLocal.jsx';
 import './style.css';
 
@@ -52,7 +54,8 @@ function useInstall() {
   return { installed, install, showHelp, setShowHelp };
 }
 
-function App() {
+function Recorrido({ itinerario, ruta, cofradia, tema }) {
+  const { callejero, distanciaKm, duracion, etapaEn, etapas, hora, posicionEn, musical } = itinerario;
   const [time, setTime] = useState(0);
   const [running, setRunning] = useState(false);
   const [summary, setSummary] = useState(false);
@@ -65,8 +68,7 @@ function App() {
   const audioFile = useRef(null);
   const index = etapaEn(time);
   const stage = etapas[index];
-  const installation = useInstall();
-  const { audio, error, playing, play, add, available } = useAudio(stage.pieza, running && !summary, preview, muted);
+  const { audio, error, playing, play, add, available } = useAudio(stage.pieza, musical && running && !summary, preview, muted);
 
   useEffect(() => {
     const list = stages.current;
@@ -95,7 +97,7 @@ function App() {
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [running, speed, summary]);
+  }, [running, speed, summary, duracion]);
 
   function seek(minute) {
     clock.current = minute;
@@ -108,7 +110,7 @@ function App() {
     setRunning(false);
     setSummary(false);
     setMuted(false);
-    setPreview(true);
+    setPreview(musical);
     setCamera({ coord: etapa.coord });
   }
 
@@ -192,6 +194,128 @@ function App() {
   return (
     <>
       {audio}
+      <section className="procession-intro" aria-labelledby="procession-title">
+        <div>
+          <p className="procession-day">{ruta.dia}</p>
+          <h2 id="procession-title">{cofradia.nombre}{ruta.nombre && ` · ${ruta.nombre}`}</h2>
+          {ruta.nota && <p className="procession-note">{ruta.nota}</p>}
+        </div>
+        <div className="facts" aria-label="Datos del recorrido">
+          <span><Route size={16} /> {distanciaKm} km</span>
+          <span><Clock3 size={16} /> {ruta.aproximada && '≈'}{ruta.salida}{ruta.recogida ? `–${ruta.recogida}` : ' · Salida'}</span>
+        </div>
+      </section>
+
+      <div className="workspace">
+        <Mapa itinerario={itinerario} tema={tema} active={index} position={posicionEn(time, index)} onSelect={select} camera={camera}
+          progress={time / duracion} running={running} summary={summary}
+          playback={<>{playControl}{speedControl}{summaryControl}</>} />
+        <aside className="repertorio" aria-labelledby="stages-title">
+          <div className="repertorio-heading">
+            <span className="repertorio-icon">{musical ? <Music2 size={20} /> : <Route size={20} />}</span>
+            <div><h2 id="stages-title">{musical ? 'Repertorio de la Columna' : 'Itinerario'}</h2>
+              <p>{musical ? `${etapas.length} interpretaciones · Horas estimadas` : `${etapas.length} puntos del recorrido`}</p>
+            </div>
+          </div>
+          <ol className="stages" ref={stages}>
+            {etapas.map((item, i) => (
+              <li key={i}>
+                <button type="button" className={`stage ${i === index ? 'active' : ''}`}
+                  aria-current={i === index ? 'step' : undefined} onClick={() => select(i)}>
+                  <span className="stage-num">{String(i + 1).padStart(2, '0')}</span>
+                  <strong className="stage-info">{item.pieza ?? item.lugar}</strong>
+                  {musical && <span className="stage-time" aria-label={i ? `${hora(item.minuto)}, estimada` : `${hora(item.minuto)}, salida`} title={i ? 'Hora estimada de la etapa' : 'Hora publicada de salida'}>{hora(item.minuto)}</span>}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {musical ? <div className="audio-panel">
+            <div className="audio-info">
+              <span className="audio-label"><Headphones size={14} /> {available ? 'Grabación local' : 'Sin grabación'}</span>
+              <strong>{stage.pieza}</strong>
+            </div>
+            {available && <span className={`waveform ${playing ? 'playing' : ''}`} aria-hidden="true">
+              {waveform.map((height, i) => <i key={i} style={{ '--bar': `${height}px`, '--delay': `${-(i % 9) * 0.095}s` }} />)}
+            </span>}
+            <input ref={audioFile} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" hidden onChange={event => {
+              const file = event.target.files[0];
+              event.target.value = '';
+              if (file) {
+                add(file);
+                setPreview(!running);
+              }
+            }} />
+            {available && <button type="button" className="audio-button"
+              aria-label={running && !summary ? (muted ? 'Activar sonido' : 'Silenciar') : (playing ? 'Pausar audio' : 'Escuchar grabación')}
+              onClick={toggleAudio}>
+              {running && !summary ? (muted ? <VolumeX size={19} /> : <Volume2 size={19} />)
+                : (playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />)}
+            </button>}
+            <button type="button" className={available ? 'audio-button' : 'attach-audio'}
+              aria-label={available ? 'Sustituir grabación' : 'Añadir grabación'}
+              title={available ? 'Sustituir grabación local' : 'Añadir grabación local'} onClick={chooseAudio}>
+              <Upload size={15} />{!available && 'Añadir audio'}
+            </button>
+          </div> : <p className="repertorio-pendiente"><Music2 size={16} /> Repertorio musical pendiente</p>}
+          {error && <p className="audio-error" role="status">{error}</p>}
+        </aside>
+      </div>
+
+      <section className="transport" aria-label="Reproducción del recorrido">
+        <div className="transport-action">
+          {playControl}
+          <div><h2>Simulación</h2><p>{running ? (summary ? 'Resumen en curso' : 'Recorrido en curso') : time >= duracion ? 'Recorrido completado' : 'Reproduce el recorrido'}</p></div>
+        </div>
+        <div className="timeline">
+          <div className="timeline-times"><output htmlFor="recorrido">{hora(time)}</output><span>{hora(duracion)}</span></div>
+          <div className="timeline-track" style={{ '--progress': `${time / duracion * 100}%` }}>
+            <input id="recorrido" aria-label={ruta.recogida ? 'Hora de la simulación' : 'Avance de la simulación'} aria-valuetext={hora(time)} type="range"
+              min={0} max={duracion} step={0.05} value={time} onChange={event => {
+                const minute = Number(event.target.value);
+                const destination = etapaEn(minute);
+                seek(minute);
+                if (!running && destination !== index) setCamera({ coord: posicionEn(minute, destination) });
+              }} />
+            <div className="timeline-dots" aria-hidden="true">
+              {etapas.map((item, i) => <i key={i} className={i <= index ? 'visited' : ''} style={{ left: `${item.minuto / duracion * 100}%` }} />)}
+            </div>
+          </div>
+        </div>
+        <div className="transport-controls">
+          {summaryControl}
+          <button type="button" className="restart-button" title="Volver al inicio" aria-label="Volver al inicio" onClick={restart}><RotateCcw size={17} /></button>
+          {speedControl}
+        </div>
+      </section>
+      <details className="route-details">
+        <summary><Route size={17} /> Calles del itinerario <span>{callejero.length} pasos por calles y plazas</span><ChevronDown size={16} /></summary>
+        <ol>{callejero.map((calle, i) => <li key={i}>{calle}{musical && i === 4 && ' · Lavatorio en las Cuatro Esquinas'}</li>)}</ol>
+        <p>El trazado y las horas de paso son aproximados. Consulta el <a href={programa} target="_blank" rel="noreferrer">programa de Semana Santa de 2026</a> para ver los horarios publicados.</p>
+      </details>
+    </>
+  );
+}
+
+function App() {
+  const installation = useInstall();
+  const [seleccion, setSeleccion] = useState({ cofradia: 'columna', ruta: 'columna' });
+  const cofradia = cofradias.find(({ id }) => id === seleccion.cofradia);
+  const ruta = cofradia.rutas?.find(({ id }) => id === seleccion.ruta) ?? cofradia.rutas?.[0];
+  const itinerario = useMemo(() => ruta && crearItinerario(ruta), [ruta]);
+  const tema = useMemo(() => temaCofradia(cofradia), [cofradia]);
+
+  function abrirRuta(id) {
+    const grupo = cofradias.find(({ rutas }) => rutas?.some(ruta => ruta.id === id));
+    setSeleccion({ cofradia: grupo.id, ruta: id });
+  }
+
+  return (
+    <div className="app-shell" style={{
+      '--cofradia': tema.color,
+      '--cofradia-secundario': tema.secundario,
+      '--gold': tema.acento,
+      '--cofradia-realce': tema.realce,
+    }}>
       <header className="topbar">
         <div className="top-inner">
           <div className="brand"><span className="brand-icon"><AudioLines size={22} strokeWidth={1.85} /></span>Compás<span className="brand-tail">de calle</span></div>
@@ -201,107 +325,36 @@ function App() {
           </div>
         </div>
       </header>
-
       <main className="page">
         <section className="intro" aria-labelledby="title">
           <div>
-            <p className="eyebrow"><MapPin size={15} /> Córdoba, Andalucía</p>
+            <p className="eyebrow"><MapPin size={15} /> Semana Santa 2026</p>
             <h1 id="title">Doña Mencía <em>en compás.</em></h1>
-            <p className="subtitle">Cristo Amarrado a la Columna · Jueves Santo · Salida y recogida en la Ermita del Espíritu Santo.</p>
-          </div>
-          <div className="facts" aria-label="Datos del recorrido">
-            <span><Route size={16} /> {distanciaKm} km</span>
-            <span><Clock3 size={16} /> {hora(0)}–{hora(duracion)}</span>
           </div>
         </section>
-
-        <div className="workspace">
-          <Mapa active={index} position={posicionEn(time, index)} onSelect={select} camera={camera}
-            progress={time / duracion} running={running} summary={summary}
-            playback={<>{playControl}{speedControl}{summaryControl}</>} />
-          <aside className="repertorio" aria-labelledby="stages-title">
-            <div className="repertorio-heading">
-              <span className="repertorio-icon"><Music2 size={20} /></span>
-              <div><h2 id="stages-title">Repertorio de la Columna</h2><p>{etapas.length} interpretaciones · Horas estimadas</p></div>
-            </div>
-            <ol className="stages" ref={stages}>
-              {etapas.map((item, i) => (
-                <li key={i}>
-                  <button type="button" className={`stage ${i === index ? 'active' : ''}`}
-                    aria-current={i === index ? 'step' : undefined} onClick={() => select(i)}>
-                    <span className="stage-num">{String(i + 1).padStart(2, '0')}</span>
-                    <strong className="stage-info">{item.pieza}</strong>
-                    <span className="stage-time" aria-label={i ? `${hora(item.minuto)}, estimada` : `${hora(item.minuto)}, salida`} title={i ? 'Hora estimada de la etapa' : 'Hora publicada de salida'}>{hora(item.minuto)}</span>
-                  </button>
+        <SelectorCofradias activa={cofradia.id} seleccionar={id => setSeleccion({ cofradia: id })} />
+        {cofradia.rutas?.length > 1 && <div className="procession-tabs" role="group" aria-label="Recorridos del Calvario">
+          {cofradia.rutas.map(item => (
+            <button type="button" key={item.id} aria-pressed={ruta.id === item.id} onClick={() => abrirRuta(item.id)}>{item.nombre}</button>
+          ))}
+        </div>}
+        {ruta ? <Recorrido key={ruta.id} itinerario={itinerario} ruta={ruta} cofradia={cofradia} tema={tema} /> : (
+          <section className="acompanamientos" aria-labelledby="acompanamientos-title">
+            <p className="procession-day">Acompañamiento</p>
+            <h2 id="acompanamientos-title">{cofradia.nombre}</h2>
+            <ul>
+              {cofradia.acompana.map(([dia, nombre, id]) => (
+                <li key={nombre}>
+                  <div><strong>{nombre}</strong><span>{dia}</span></div>
+                  {id && <button type="button" aria-label={`Ver itinerario de ${nombre}`} onClick={() => abrirRuta(id)}><Route size={16} /> Ver itinerario</button>}
                 </li>
               ))}
-            </ol>
-            <div className="audio-panel">
-              <div className="audio-info">
-                <span className="audio-label"><Headphones size={14} /> {available ? 'Grabación local' : 'Sin grabación'}</span>
-                <strong>{stage.pieza}</strong>
-              </div>
-              {available && <span className={`waveform ${playing ? 'playing' : ''}`} aria-hidden="true">
-                {waveform.map((height, i) => <i key={i} style={{ '--bar': `${height}px`, '--delay': `${-(i % 9) * 0.095}s` }} />)}
-              </span>}
-              <input ref={audioFile} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" hidden onChange={event => {
-                const file = event.target.files[0];
-                event.target.value = '';
-                if (file) {
-                  add(file);
-                  setPreview(!running);
-                }
-              }} />
-              {available && <button type="button" className="audio-button"
-                aria-label={running && !summary ? (muted ? 'Activar sonido' : 'Silenciar') : (playing ? 'Pausar audio' : 'Escuchar grabación')}
-                onClick={toggleAudio}>
-                {running && !summary ? (muted ? <VolumeX size={19} /> : <Volume2 size={19} />)
-                  : (playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />)}
-              </button>}
-              <button type="button" className={available ? 'audio-button' : 'attach-audio'}
-                aria-label={available ? 'Sustituir grabación' : 'Añadir grabación'}
-                title={available ? 'Sustituir grabación local' : 'Añadir grabación local'} onClick={chooseAudio}>
-                <Upload size={15} />{!available && 'Añadir audio'}
-              </button>
-            </div>
-            {error && <p className="audio-error" role="status">{error}</p>}
-          </aside>
-        </div>
-
-        <section className="transport" aria-label="Reproducción del recorrido">
-          <div className="transport-action">
-            {playControl}
-            <div><h2>Simulación</h2><p>{running ? (summary ? 'Resumen en curso' : 'Recorrido en curso') : time >= duracion ? 'Recorrido completado' : 'Reproduce el recorrido'}</p></div>
-          </div>
-          <div className="timeline">
-            <div className="timeline-times"><output htmlFor="recorrido">{hora(time)}</output><span>{hora(duracion)}</span></div>
-            <div className="timeline-track" style={{ '--progress': `${time / duracion * 100}%` }}>
-              <input id="recorrido" aria-label="Hora de la simulación" aria-valuetext={hora(time)} type="range"
-                min={0} max={duracion} step={0.05} value={time} onChange={event => {
-                  const minute = Number(event.target.value);
-                  const destination = etapaEn(minute);
-                  seek(minute);
-                  if (!running && destination !== index) setCamera({ coord: posicionEn(minute, destination) });
-                }} />
-              <div className="timeline-dots" aria-hidden="true">
-                {etapas.map((item, i) => <i key={i} className={i <= index ? 'visited' : ''} style={{ left: `${item.minuto / duracion * 100}%` }} />)}
-              </div>
-            </div>
-          </div>
-          <div className="transport-controls">
-            {summaryControl}
-            <button type="button" className="restart-button" title="Volver al inicio" aria-label="Volver al inicio" onClick={restart}><RotateCcw size={17} /></button>
-            {speedControl}
-          </div>
-        </section>
-        <details className="route-details">
-          <summary><Route size={17} /> Calles del itinerario <span>{callejero.length} pasos por calles y plazas</span><ChevronDown size={16} /></summary>
-          <ol>{callejero.map((calle, i) => <li key={i}>{calle}{i === 4 && ' · Lavatorio en las Cuatro Esquinas'}</li>)}</ol>
-          <p>Salida y recogida según el <a href={programa} target="_blank" rel="noreferrer">programa de Semana Santa de 2026</a>. La posición y la hora de los puntos musicales son aproximadas. El mapa incluye los enlaces por Torres y Pintor Velázquez.</p>
-        </details>
+            </ul>
+          </section>
+        )}
       </main>
       {installation.showHelp && <InstallHelp close={() => installation.setShowHelp(false)} />}
-    </>
+    </div>
   );
 }
 

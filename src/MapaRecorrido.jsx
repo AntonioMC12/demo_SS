@@ -1,39 +1,52 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LocateFixed, Minus, Plus, Layers3, Maximize, Minimize, TriangleAlert } from 'lucide-react';
-import { Map, Marker, setWorkerUrl } from 'maplibre-gl';
+import { LngLat, Map, Marker, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { duracion, etapas, limitesMapa } from './itinerario';
+import { limitesMapa } from './itinerario';
 import { bearing, initialCenter, mapStyle, pitch, routeIds, setMapLayers } from './mapa.js';
 import { crearRutaAerea } from './rutaAerea.js';
 import { fundirCamaras, margenesCentrados, planoCinematico, suavizar } from './camaraCinematica.js';
 import { usePantallaCompleta } from './pantallaCompleta.js';
 
 setWorkerUrl(workerUrl);
-const puntosVisibles = new Set([0, 8, 13, 19, 23]);
+const puntosColumna = new Set([0, 8, 13, 19, 23]);
 const movimientoReducido = matchMedia('(prefers-reduced-motion: reduce)');
+const planosGenerales = new WeakMap();
 
-function visibilidadEtapa(progreso, active) {
+function visibilidadEtapa(progreso, active, { etapas, duracion }) {
   const inicio = etapas[active].minuto;
   const fin = etapas[active + 1]?.minuto ?? duracion;
+  if (fin <= inicio) return 1;
   const fase = (progreso * duracion - inicio) / (fin - inicio);
   const aparece = active === 0 ? 1 : suavizar(fase / 0.19);
   return aparece * (1 - suavizar((fase - 0.55) / 0.34));
 }
 
-function overview(map, is3D) {
+function overview(map, is3D, itinerario) {
   const { clientWidth, clientHeight } = map.getContainer();
+  const clave = `${clientWidth}:${clientHeight}:${is3D}`;
+  const guardado = planosGenerales.get(map);
+  if (guardado?.clave === clave) return guardado.plano;
   const width = Math.min(clientWidth, clientHeight * (is3D ? 1.65 : 1.2));
-  return {
-    center: initialCenter,
-    zoom: Math.min(16.6, 16.4 + Math.log2(Math.max(320, width) / 760)),
+  const encuadre = itinerario.musical ? null : map.cameraForBounds(itinerario.limites, {
+    bearing: is3D ? bearing : 0,
+    padding: Math.min(60, width * 0.14),
+    maxZoom: 16.6,
+  });
+  const plano = {
+    center: encuadre ? LngLat.convert(encuadre.center).toArray() : initialCenter,
+    zoom: encuadre ? encuadre.zoom - (is3D ? 0.3 : 0) : Math.min(16.6, 16.4 + Math.log2(Math.max(320, width) / 760)),
     pitch: is3D ? pitch : 0,
     bearing: is3D ? bearing : 0,
     padding: margenesCentrados,
   };
+  planosGenerales.set(map, { clave, plano });
+  return plano;
 }
 
-export default function Mapa({ active, position, onSelect, camera, progress, running, summary, playback }) {
+export default function Mapa({ active, position, onSelect, camera, progress, running, summary, playback, itinerario, tema }) {
+  const { etapas, tramos, musical } = itinerario;
   const container = useRef(null);
   const mapRef = useRef(null);
   const pins = useRef([]);
@@ -62,7 +75,7 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
     try {
       map = new Map({
         container: container.current,
-        style: mapStyle(true),
+        style: mapStyle(true, tramos, tema),
         center: initialCenter,
         zoom: 16.8,
         pitch,
@@ -79,20 +92,21 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
     }
 
     mapRef.current = map;
-    map.jumpTo(overview(map, true));
+    map.jumpTo(overview(map, true, itinerario));
 
     map.once('load', () => {
       pins.current = etapas.map((etapa, index) => {
         const element = document.createElement('button');
         element.className = 'pin';
         element.type = 'button';
-        element.setAttribute('aria-label', `Marcha ${index + 1}: ${etapa.pieza}`);
+        const titulo = etapa.pieza ?? etapa.lugar;
+        element.setAttribute('aria-label', `${musical ? 'Marcha' : 'Punto'} ${index + 1}: ${titulo}`);
         const num = document.createElement('span');
         num.className = 'pin-number';
         num.textContent = String(index + 1).padStart(2, '0');
         const label = document.createElement('span');
         label.className = 'pin-label';
-        label.textContent = etapa.pieza;
+        label.textContent = titulo;
         element.append(num, label);
         element.addEventListener('click', event => {
           event.stopPropagation();
@@ -106,7 +120,7 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
       element.setAttribute('aria-hidden', 'true');
       band.current = new Marker({ element }).setLngLat(etapas[0].coord).addTo(map);
       const vistaAerea3D = () => aerialRef.current && view3D.current;
-      rutaAerea = crearRutaAerea(map, vistaAerea3D, () => activeRef.current);
+      rutaAerea = crearRutaAerea(map, vistaAerea3D, () => activeRef.current, tramos, tema);
       function tramosPulsables(punto) {
         if (vistaAerea3D()) return rutaAerea.seleccionar(punto);
         return map.queryRenderedFeatures(punto, { layers: routeIds }).map(feature => feature.properties.index);
@@ -148,7 +162,9 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
     pins.current.forEach((pin, index) => {
       const element = pin.getElement();
       element.setAttribute('aria-pressed', String(index === active));
-      element.hidden = index !== active && (running || !puntosVisibles.has(index));
+      const referencia = musical ? puntosColumna.has(index)
+        : index !== etapas.length - 1 && index % Math.ceil(etapas.length / 5) === 0;
+      element.hidden = index !== active && (running || !referencia);
       if (!running || index !== active) {
         element.style.removeProperty('--pin-opacity');
         element.removeAttribute('data-faded');
@@ -157,11 +173,11 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
       }
     });
     mapRef.current.setFilter('ruta-activa', ['==', ['get', 'index'], active]);
-  }, [active, ready, running]);
+  }, [active, ready, running, etapas, musical]);
 
   useEffect(() => {
     if (!ready) return;
-    const opacity = running ? visibilidadEtapa(progress, active) : 1;
+    const opacity = running ? visibilidadEtapa(progress, active, itinerario) : 1;
     const element = pins.current[active].getElement();
     const hidden = opacity < 0.05 && document.activeElement !== element;
     element.style.setProperty('--pin-opacity', opacity);
@@ -171,13 +187,13 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
     element.tabIndex = hidden ? -1 : 0;
     band.current.setLngLat(position);
     band.current.getElement().hidden = !running || (opacity > 0.6 && position === etapas[active].coord);
-  }, [position, active, ready, running, progress]);
+  }, [position, active, ready, running, progress, etapas, itinerario]);
 
   useEffect(() => {
     if (!camera || !ready) return;
     const map = mapRef.current;
     if (camera.overview) {
-      map.easeTo({ ...overview(map, view3D.current), duration: 900 });
+      map.easeTo({ ...overview(map, view3D.current, itinerario), duration: 900 });
       return;
     }
     map.easeTo({
@@ -187,14 +203,14 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
       padding: margenesCentrados,
       duration: 950,
     });
-  }, [camera, ready]);
+  }, [camera, ready, itinerario]);
 
   useEffect(() => {
     if (!ready) return;
     const map = mapRef.current;
-    const general = overview(map, is3D);
+    const general = overview(map, is3D, itinerario);
     const { clientWidth: ancho, clientHeight: alto } = map.getContainer();
-    const opciones = { ancho, alto, resumen: summary };
+    const opciones = { ancho, alto, resumen: summary, itinerario };
     const inicioResumen = running && summary && progress === 0;
     if (inicioResumen && !following) setFollowing(true);
     if (!running || !following) {
@@ -228,7 +244,7 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
     const fundido = suavizar((ahora - entrada.current.instante) / duracionFundido);
     map.jumpTo(fundido < 1 ? fundirCamaras(entrada.current.desde, destino, fundido) : destino);
     ultimoPlano.current = true;
-  }, [progress, running, following, is3D, ready, summary]);
+  }, [progress, running, following, is3D, ready, summary, itinerario]);
 
   useEffect(() => {
     if (!running) setFollowing(true);
@@ -255,7 +271,7 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
       return;
     }
     if (running) setFollowing(false);
-    map.easeTo({ ...overview(map, is3D), duration: 900 });
+    map.easeTo({ ...overview(map, is3D, itinerario), duration: 900 });
   }
 
   function adjustZoom(direction) {
@@ -306,7 +322,7 @@ export default function Mapa({ active, position, onSelect, camera, progress, run
           <button type="button" aria-label={running && !following ? 'Reanudar cámara guiada' : 'Recentrar todo el recorrido'}
             title={running && !following ? 'Reanudar cámara guiada' : 'Recentrar recorrido'} onClick={reset} disabled={!ready || error}><LocateFixed size={18} /></button>
         </div>
-        <div className="map-legend"><i /> Ruta musical</div>
+        <div className="map-legend"><i /> {musical ? 'Ruta musical' : 'Itinerario'}</div>
         {modo && <div className="fullscreen-playback" role="group" aria-label="Reproducción a pantalla completa">{playback}</div>}
         <div className="map-credits">
           {aerial ? <>

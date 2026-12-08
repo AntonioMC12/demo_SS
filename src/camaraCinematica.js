@@ -1,5 +1,3 @@
-import { duracion, etapaEn, posicionEn } from './itinerario.js';
-
 export const margenesCentrados = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export function suavizar(t) {
@@ -14,25 +12,21 @@ function avanceOrbita(progreso, rampa) {
   return (progreso - rampa / 2) / recorrido;
 }
 
-function puntoEn(minuto) {
-  return posicionEn(minuto, etapaEn(minuto));
-}
-
-function centroSobreRuta(minuto) {
-  const posicion = puntoEn(minuto);
+function centroSobreRuta(minuto, { duracion, posicionEn }) {
+  const posicion = posicionEn(minuto);
   const margen = Math.min(2.5, minuto, duracion - minuto);
   if (margen === 0) return posicion;
 
   // Suaviza los giros con posiciones cercanas a la banda en el mismo trazado.
-  const anterior = puntoEn(minuto - margen);
-  const siguiente = puntoEn(minuto + margen);
+  const anterior = posicionEn(minuto - margen);
+  const siguiente = posicionEn(minuto + margen);
   return posicion.map((valor, eje) => (anterior[eje] + 2 * valor + siguiente[eje]) / 4);
 }
 
-function margenesDelPlano(progreso, orientacion, inclinacion, ancho, alto) {
+function margenesDelPlano(progreso, orientacion, inclinacion, ancho, alto, { duracion, posicionEn }) {
   const minuto = progreso * duracion;
-  const anterior = puntoEn(Math.max(0, minuto - 9));
-  const siguiente = puntoEn(Math.min(duracion, minuto + 9));
+  const anterior = posicionEn(Math.max(0, minuto - 9));
+  const siguiente = posicionEn(Math.min(duracion, minuto + 9));
   const este = (siguiente[0] - anterior[0]) * Math.cos(anterior[1] * Math.PI / 180) * 111195;
   const norte = (siguiente[1] - anterior[1]) * 111195;
   const angulo = orientacion * Math.PI / 180;
@@ -46,9 +40,9 @@ function margenesDelPlano(progreso, orientacion, inclinacion, ancho, alto) {
   return { left: Math.max(0, 2 * x), right: Math.max(0, -2 * x), top: Math.max(0, 2 * y), bottom: Math.max(0, -2 * y) };
 }
 
-export function planoCinematico(progreso, general, { ancho, alto, resumen }) {
+export function planoCinematico(progreso, general, { ancho, alto, resumen, itinerario }) {
   const estrecho = ancho < 610;
-  const center = centroSobreRuta(progreso * duracion);
+  const center = centroSobreRuta(progreso * itinerario.duracion, itinerario);
   if (resumen) {
     const amplitud = suavizar(2 * Math.min(progreso, 1 - progreso));
     const zoomCercano = estrecho ? 18.1 : 18.65;
@@ -59,7 +53,7 @@ export function planoCinematico(progreso, general, { ancho, alto, resumen }) {
       zoom: zoomCercano + (general.zoom + 0.12 - zoomCercano) * amplitud,
       pitch,
       bearing,
-      padding: margenesDelPlano(progreso, bearing, pitch, ancho, alto),
+      padding: margenesDelPlano(progreso, bearing, pitch, ancho, alto, itinerario),
     };
   }
 
@@ -75,7 +69,7 @@ export function planoCinematico(progreso, general, { ancho, alto, resumen }) {
     bearing,
     zoom: general.zoom + baseZoom + acercamiento * zoomDetalle,
     pitch,
-    padding: margenesDelPlano(progreso, bearing, pitch, ancho, alto),
+    padding: margenesDelPlano(progreso, bearing, pitch, ancho, alto, itinerario),
   };
 }
 
