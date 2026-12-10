@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:visor": "vite build --config packages/visor-itinerario/vite.config.js",
+    "pack:visor": "npm run build:visor && npm pack ./packages/visor-itinerario --pack-destination packages/visor-itinerario"
   },
   "keywords": [],
   "type": "module",

@@ -29,6 +29,8 @@ El workflow [Publicar en GitHub Pages](.github/workflows/pages.yml) compila y pu
 
 ## Arquitectura
 
+El [paquete Visor de itinerarios](packages/visor-itinerario/) reúne el mapa, la cámara y el resumen de 20 segundos en un Web Component. La demo usa ese mismo componente y conserva en React el reloj por horarios, el repertorio y el audio. El paquete se puede compilar y copiar a otras PWA, como B.CALVARIO, con el worker de MapLibre y los estilos incluidos.
+
 React gestiona el estado de la interfaz y el reloj de simulación. Vite compila el sitio estático y vite-plugin-pwa genera el manifiesto y el service worker. MapLibre GL JS dibuja edificios extruidos a partir de teselas vectoriales y controla la cámara, la ruta y los marcadores. La demo funciona sin servidor de aplicaciones ni claves de API.
 
 Cartografía de [OpenFreeMap](https://openfreemap.org/) y [OpenMapTiles](https://openmaptiles.org/), con datos de [OpenStreetMap](https://www.openstreetmap.org/copyright) bajo ODbL.

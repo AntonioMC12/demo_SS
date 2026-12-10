@@ -45,12 +45,12 @@ export function planoCinematico(progreso, general, { ancho, alto, resumen, itine
   const center = centroSobreRuta(progreso * itinerario.duracion, itinerario);
   if (resumen) {
     const amplitud = suavizar(2 * Math.min(progreso, 1 - progreso));
-    const zoomCercano = estrecho ? 18.1 : 18.65;
+    const zoomCercano = Math.min(general.maxZoom, estrecho ? 18.1 : 18.65);
     const pitch = general.pitch ? general.pitch + 3 - 8 * amplitud : 0;
     const bearing = general.pitch ? general.bearing + 31 * amplitud : 0;
     return {
       center,
-      zoom: zoomCercano + (general.zoom + 0.12 - zoomCercano) * amplitud,
+      zoom: zoomCercano + (Math.min(general.zoom + 0.12, zoomCercano - 0.45) - zoomCercano) * amplitud,
       pitch,
       bearing,
       padding: margenesDelPlano(progreso, bearing, pitch, ancho, alto, itinerario),
