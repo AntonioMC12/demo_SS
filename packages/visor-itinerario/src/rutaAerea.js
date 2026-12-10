@@ -1,9 +1,10 @@
+import { distanciaMetros } from './geometria.js';
+
 // Proyectar también muestras intermedias mantiene la línea sobre la pendiente.
 const detallar = tramos => tramos.map(({ puntos }) => puntos.flatMap((punto, index) => {
   const anterior = puntos[index - 1];
   if (!anterior) return [punto];
-  const distancia = Math.hypot((punto[0] - anterior[0]) * 88000, (punto[1] - anterior[1]) * 111000);
-  const pasos = Math.max(1, Math.ceil(distancia / 8));
+  const pasos = Math.min(256, Math.max(1, Math.ceil(distanciaMetros(anterior, punto) / 8)));
   return Array.from({ length: pasos }, (_, paso) => anterior.map((valor, eje) =>
     valor + (punto[eje] - valor) * (paso + 1) / pasos));
 }));
@@ -53,7 +54,7 @@ export function crearRutaAerea(map, visible, etapaActual, tramos, tema) {
 
     const completa = new Path2D();
     curvas.forEach(curva => completa.addPath(curva));
-    ctx.shadowColor = `${tema.acento}cc`;
+    ctx.shadowColor = tema.acento;
     ctx.shadowBlur = 10;
     ctx.strokeStyle = '#211b22';
     ctx.lineWidth = 7.5;
@@ -62,7 +63,7 @@ export function crearRutaAerea(map, visible, etapaActual, tramos, tema) {
     ctx.strokeStyle = tema.acento;
     ctx.lineWidth = 4;
     ctx.stroke(completa);
-    const seleccionada = curvas[etapaActual()];
+    const seleccionada = curvas[tramos.findIndex(tramo => tramo.index === etapaActual())];
     if (seleccionada) {
       ctx.strokeStyle = tema.realce;
       ctx.lineWidth = 5;
@@ -73,7 +74,7 @@ export function crearRutaAerea(map, visible, etapaActual, tramos, tema) {
   function seleccionar(punto) {
     if (!visible()) return [];
     return trazado.flatMap((tramo, index) => tramo.some((a, i) => tramo[i + 1] &&
-      distanciaAlSegmento(punto, a, tramo[i + 1]) <= 10) ? [index] : []);
+      distanciaAlSegmento(punto, a, tramo[i + 1]) <= 10) ? [tramos[index].index] : []);
   }
 
   map.on('render', dibujar);

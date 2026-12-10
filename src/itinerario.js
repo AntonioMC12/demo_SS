@@ -1,34 +1,11 @@
 import callesColumna from './lineas-demo.json';
 import recorridos from './recorridos-calles.json';
 import { repertorio } from './repertorio';
-
-export const segundosResumen = 20;
-export const limitesMapa = [[-4.385, 37.528], [-4.33, 37.582]];
+import { coordenada, medir } from '../packages/visor-itinerario/src/geometria.js';
 
 function minutos(hora) {
   const [h, m] = hora.split(':').map(Number);
   return h * 60 + m;
-}
-
-function medir(puntos) {
-  let distancia = 0;
-  const acumuladas = puntos.map(([lon, lat], index) => {
-    if (index) {
-      const [prevLon, prevLat] = puntos[index - 1];
-      distancia += Math.hypot((lon - prevLon) * Math.cos(lat * Math.PI / 180), lat - prevLat);
-    }
-    return distancia;
-  });
-  return { puntos, acumuladas, distancia };
-}
-
-function coordenada(tramo, objetivo) {
-  const { puntos, acumuladas, distancia } = tramo;
-  if (objetivo <= 0) return puntos[0];
-  if (objetivo >= distancia) return puntos.at(-1);
-  const siguiente = acumuladas.findIndex(acumulada => acumulada >= objetivo);
-  const fraccion = (objetivo - acumuladas[siguiente - 1]) / (acumuladas[siguiente] - acumuladas[siguiente - 1]);
-  return puntos[siguiente - 1].map((coord, eje) => coord + (puntos[siguiente][eje] - coord) * fraccion);
 }
 
 function datosColumna() {
@@ -71,18 +48,22 @@ export function crearItinerario({ id, salida, recogida }) {
     });
     return medir([etapa.coord, ...intermedios, siguiente.coord]);
   });
-  const longitudes = ruta.puntos.map(punto => punto[0]);
-  const latitudes = ruta.puntos.map(punto => punto[1]);
-
   function etapaEn(minuto) {
     return etapas.findLastIndex(etapa => minuto >= etapa.minuto);
   }
 
   return {
-    etapas, tramos, duracion, etapaEn, musical,
-    limites: [[Math.min(...longitudes), Math.min(...latitudes)], [Math.max(...longitudes), Math.max(...latitudes)]],
+    etapas, duracion, etapaEn, musical,
+    trazado: { type: 'LineString', coordinates: ruta.puntos },
+    fraccionEn: etapa => Math.min(1, etapa.distancia / ruta.distancia),
+    tiempoEnResumen(progreso) {
+      if (progreso >= 1) return duracion;
+      const distancia = progreso * ruta.distancia;
+      return progreso * (duracion - pausaLavatorio - pausaRecogida)
+        + (musical && distancia > etapas[8].distancia ? pausaLavatorio : 0);
+    },
     callejero: datos.nombres,
-    distanciaKm: (ruta.distancia * 111.195).toLocaleString('es-ES', { maximumFractionDigits: 1 }),
+    distanciaKm: (ruta.distancia / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 }),
     hora(minuto) {
       if (!recogida) return `${Math.round(minuto / duracion * 100)} %`;
       const total = inicio + Math.floor(minuto);

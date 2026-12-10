@@ -7,8 +7,9 @@ import {
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/playfair-display';
 import '@fontsource-variable/playfair-display/wght-italic.css';
-import Mapa from './MapaRecorrido.jsx';
-import { crearItinerario, segundosResumen } from './itinerario';
+import VisorDemo from './VisorDemo.jsx';
+import { segundosResumen } from '../packages/visor-itinerario/src/index.js';
+import { crearItinerario } from './itinerario';
 import { cofradias, programa, temaCofradia } from './cofradias';
 import SelectorCofradias from './SelectorCofradias.jsx';
 import { useAudio } from './audioLocal.jsx';
@@ -58,7 +59,7 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
   const { callejero, distanciaKm, duracion, etapaEn, etapas, hora, posicionEn, musical } = itinerario;
   const [time, setTime] = useState(0);
   const [running, setRunning] = useState(false);
-  const [summary, setSummary] = useState(false);
+  const [resumen, setResumen] = useState('inactivo');
   const [preview, setPreview] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(120);
@@ -66,6 +67,9 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
   const clock = useRef(0);
   const stages = useRef(null);
   const audioFile = useRef(null);
+  const visor = useRef(null);
+  const summary = resumen !== 'inactivo';
+  const resumiendo = resumen === 'reproduciendo';
   const index = etapaEn(time);
   const stage = etapas[index];
   const { audio, error, playing, play, add, available } = useAudio(stage.pieza, musical && running && !summary, preview, muted);
@@ -83,9 +87,9 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
     let frame;
     let previous = performance.now();
     let shown = previous;
-    const rate = summary ? duracion / (segundosResumen * 1000) : speed / 60000;
+    const rate = speed / 60000;
     function tick(now) {
-      const step = summary ? now - previous : Math.min(now - previous, 250);
+      const step = Math.min(now - previous, 250);
       clock.current = Math.min(duracion, clock.current + step * rate);
       previous = now;
       if (now - shown > 28 || clock.current >= duracion) {
@@ -97,7 +101,7 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [running, speed, summary, duracion]);
+  }, [running, speed, duracion]);
 
   function seek(minute) {
     clock.current = minute;
@@ -105,23 +109,23 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
   }
 
   function select(index) {
+    visor.current.cancelarResumen();
     const etapa = etapas[index];
     seek(etapa.minuto);
     setRunning(false);
-    setSummary(false);
     setMuted(false);
     setPreview(musical);
     setCamera({ coord: etapa.coord });
   }
 
   function toggleRoute() {
+    visor.current.cancelarResumen();
     if (running) {
       setRunning(false);
       return;
     }
     if (clock.current >= duracion) {
       seek(0);
-      setSummary(false);
     }
     setPreview(false);
     setCamera(null);
@@ -129,18 +133,20 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
   }
 
   function toggleSummary() {
-    if (summary && running) {
-      setRunning(false);
-      return;
-    }
-    if (!summary || clock.current >= duracion) seek(0);
+    visor.current.alternarResumen();
+  }
+
+  function reflejarResumen({ estado, progreso }) {
+    setResumen(estado);
+    if (estado === 'inactivo') return;
+    setRunning(false);
     setPreview(false);
-    setSummary(true);
     setCamera(null);
-    setRunning(true);
+    seek(itinerario.tiempoEnResumen(progreso));
   }
 
   function toggleAudio() {
+    visor.current.cancelarResumen();
     if (running && !summary) {
       setMuted(!muted);
       return;
@@ -155,34 +161,35 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
   }
 
   function chooseAudio() {
+    visor.current.cancelarResumen();
     setRunning(false);
     audioFile.current.click();
   }
 
   function restart() {
+    visor.current.cancelarResumen();
     seek(0);
     setRunning(false);
-    setSummary(false);
     setPreview(false);
     setCamera({ overview: true });
   }
 
-  const playControl = (
-    <button type="button" className="route-button" aria-label={running ? 'Pausar recorrido' : 'Reproducir recorrido'} onClick={toggleRoute}>
+  const playControl = slot => (
+    <button type="button" slot={slot} className="route-button" aria-label={running ? 'Pausar recorrido' : 'Reproducir recorrido'} onClick={toggleRoute}>
       {running ? <Pause size={21} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
     </button>
   );
   const summaryControl = (
-    <button type="button" className="summary-button" aria-pressed={summary && running} onClick={toggleSummary}>
-      {summary && running ? <Pause size={15} /> : <Zap size={15} />}{summary && running ? 'Pausar resumen' : `Resumen · ${segundosResumen} s`}
+    <button type="button" className="summary-button" aria-pressed={resumiendo} onClick={toggleSummary}>
+      {resumiendo ? <Pause size={15} /> : <Zap size={15} />}{resumiendo ? 'Pausar resumen' : resumen === 'pausado' ? 'Reanudar resumen' : `Resumen · ${segundosResumen} s`}
     </button>
   );
-  const speedControl = (
-    <label className="speed">
+  const speedControl = slot => (
+    <label className="speed" slot={slot}>
       <span className="sr-only">Velocidad de simulación</span>
       <select value={speed} onChange={event => {
         setSpeed(Number(event.target.value));
-        setSummary(false);
+        visor.current.cancelarResumen();
         setCamera(null);
       }}>
         {speeds.map(item => <option key={item} value={item}>{item}×</option>)}
@@ -190,6 +197,8 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
       <ChevronDown size={14} />
     </label>
   );
+  const finEtapa = etapas[index + 1]?.minuto ?? duracion;
+  const fase = finEtapa > stage.minuto ? (time - stage.minuto) / (finEtapa - stage.minuto) : 0;
 
   return (
     <>
@@ -207,9 +216,13 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
       </section>
 
       <div className="workspace">
-        <Mapa itinerario={itinerario} tema={tema} active={index} position={posicionEn(time, index)} onSelect={select} camera={camera}
-          progress={time / duracion} running={running} summary={summary}
-          playback={<>{playControl}{speedControl}{summaryControl}</>} />
+        <VisorDemo visor={visor} itinerario={itinerario} tema={tema} onSelect={select} onSummary={reflejarResumen}
+          reproduccion={{
+            activo: index, posicion: posicionEn(time, index), camara: camera, progreso: time / duracion,
+            enMarcha: running, completado: time >= duracion, fase, trayecto: itinerario,
+          }}>
+          {playControl('controles')}{speedControl('controles')}
+        </VisorDemo>
         <aside className="repertorio" aria-labelledby="stages-title">
           <div className="repertorio-heading">
             <span className="repertorio-icon">{musical ? <Music2 size={20} /> : <Route size={20} />}</span>
@@ -263,14 +276,15 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
 
       <section className="transport" aria-label="Reproducción del recorrido">
         <div className="transport-action">
-          {playControl}
-          <div><h2>Simulación</h2><p>{running ? (summary ? 'Resumen en curso' : 'Recorrido en curso') : time >= duracion ? 'Recorrido completado' : 'Reproduce el recorrido'}</p></div>
+          {playControl()}
+          <div><h2>Simulación</h2><p>{resumiendo ? 'Resumen en curso' : running ? 'Recorrido en curso' : time >= duracion ? 'Recorrido completado' : 'Reproduce el recorrido'}</p></div>
         </div>
         <div className="timeline">
           <div className="timeline-times"><output htmlFor="recorrido">{hora(time)}</output><span>{hora(duracion)}</span></div>
           <div className="timeline-track" style={{ '--progress': `${time / duracion * 100}%` }}>
             <input id="recorrido" aria-label={ruta.recogida ? 'Hora de la simulación' : 'Avance de la simulación'} aria-valuetext={hora(time)} type="range"
               min={0} max={duracion} step={0.05} value={time} onChange={event => {
+                visor.current.cancelarResumen();
                 const minute = Number(event.target.value);
                 const destination = etapaEn(minute);
                 seek(minute);
@@ -284,7 +298,7 @@ function Recorrido({ itinerario, ruta, cofradia, tema }) {
         <div className="transport-controls">
           {summaryControl}
           <button type="button" className="restart-button" title="Volver al inicio" aria-label="Volver al inicio" onClick={restart}><RotateCcw size={17} /></button>
-          {speedControl}
+          {speedControl()}
         </div>
       </section>
       <details className="route-details">

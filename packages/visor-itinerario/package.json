@@ -1,0 +1,9 @@
+{
+  "name": "@compas-de-calle/visor-itinerario",
+  "version": "0.1.0",
+  "description": "Visor GeoJSON y resumen cinematográfico como Web Component",
+  "type": "module",
+  "exports": "./dist/visor-itinerario.js",
+  "files": ["dist", "ejemplo"],
+  "sideEffects": true
+}
